@@ -1,8 +1,14 @@
 // main.cpp -- ZeroPoint SDL2 port for ArcaOS
 // Replaces the V GUI library (wlnapp.cpp, wlncmdw.cpp, wlncnv.cpp, all dialogs)
 
-#include <SDL2/SDL.h>
-#include <SDL2/SDL_ttf.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <SDL3/SDL.h>
+#include "sdl3_render_compat.h"
+#include "sdl3_window_compat.h"
+#include <SDL3_ttf/SDL_ttf.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -11,6 +17,7 @@
 #include <sstream>
 #include <fstream>
 
+#include "userfile.h"
 #include "poly.h"
 #include "pwalk.h"
 #include "wlnopt.h"
@@ -177,7 +184,7 @@ static void blit_char(int cx, int cy, char ch, Uint8 r, Uint8 g, Uint8 b)
         Uint8 bits = row[py];
         for (int px = 0; px < 8; px++) {
             if (bits & (0x80 >> px))
-                SDL_RenderDrawPoint(gRen, cx + px, cy + py);
+                SDL_RenderPoint(gRen, cx + px, cy + py);
         }
     }
 }
@@ -198,7 +205,7 @@ static void blit_char_s(int cx, int cy, char ch, Uint8 r, Uint8 g, Uint8 b, int 
         for (int col = 0; col < 8; col++) {
             if (bits & (0x80 >> col)) {
                 SDL_Rect px = {cx + col * s, cy + row * s, s, s};
-                SDL_RenderFillRect(gRen, &px);
+                CompatRenderFillRect(gRen, &px);
             }
         }
     }
@@ -220,12 +227,12 @@ struct MenuDef  { const char* name; int hx, hw; MenuItem items[8]; int nItems; }
 
 static MenuDef gMenus[3] = {
     {"Game", 0, 0, {
-        {"New Game",    SDLK_n,       false, "Ctrl+N"},
+        {"New Game",    SDLK_N,       false, "Ctrl+N"},
         {"",           SDLK_UNKNOWN,  true,  ""},
-        {"High Scores", SDLK_h,      false,  "H"},
+        {"High Scores", SDLK_H,      false,  "H"},
         {"",           SDLK_UNKNOWN,  true,  ""},
-        {"Pause",      SDLK_p,        false, "P"},
-        {"Restart",    SDLK_r,        false, "R"},
+        {"Pause",      SDLK_P,        false, "P"},
+        {"Restart",    SDLK_R,        false, "R"},
         {"",           SDLK_UNKNOWN,  true,  ""},
         {"Quit",       SDLK_ESCAPE,  false,  "Ctrl+X"},
     }, 8},
@@ -257,11 +264,11 @@ static long setStart();
 static void setGameViewport()
 {
     SDL_Rect vp = {0, MENU_H, optInts[MaxX], optInts[MaxY]};
-    SDL_RenderSetViewport(gRen, &vp);
+    SDL_SetRenderViewport(gRen, &vp);
 }
 static void clearViewport()
 {
-    SDL_RenderSetViewport(gRen, NULL);
+    SDL_SetRenderViewport(gRen, NULL);
 }
 static void zpPresent()
 {
@@ -300,15 +307,15 @@ static int zpNativeAsk(const char* title, const char* msg)
 static void renderText(const char* text, SDL_Color color, int x, int y)
 {
     if (!gFont || !text || !text[0]) return;
-    SDL_Surface* s = TTF_RenderText_Solid(gFont, text, color);
+    SDL_Surface* s = TTF_RenderText_Solid(gFont, text, 0, color);
     if (!s) return;
     SDL_Texture* t = SDL_CreateTextureFromSurface(gRen, s);
     if (t) {
         SDL_Rect dst = {x, y, s->w, s->h};
-        SDL_RenderCopy(gRen, t, NULL, &dst);
+        CompatRenderCopy(gRen, t, NULL, &dst);
         SDL_DestroyTexture(t);
     }
-    SDL_FreeSurface(s);
+    SDL_DestroySurface(s);
 }
 
 static int textW(const char* text)
@@ -316,13 +323,13 @@ static int textW(const char* text)
     if (!text) return 0;
     if (!gFont) return (int)strlen(text) * 8;
     int w = 0;
-    TTF_SizeText(gFont, text, &w, NULL);
+    TTF_GetStringSize(gFont, text, 0, &w, NULL);
     return w;
 }
 
 static int lineH()
 {
-    return gFont ? TTF_FontHeight(gFont) + 4 : 18;
+    return gFont ? TTF_GetFontHeight(gFont) + 4 : 18;
 }
 
 // Draw a semi-transparent overlay over the game area
@@ -331,7 +338,7 @@ static void drawOverlayRect()
     SDL_SetRenderDrawBlendMode(gRen, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(gRen, 0, 0, 0, 175);
     SDL_Rect full = {0, MENU_H, optInts[MaxX], optInts[MaxY]};
-    SDL_RenderFillRect(gRen, &full);
+    CompatRenderFillRect(gRen, &full);
     SDL_SetRenderDrawBlendMode(gRen, SDL_BLENDMODE_NONE);
 }
 
@@ -344,7 +351,7 @@ static bool zpGetName(const char* prompt, char* buf, int maxLen)
     int bufLen = 0;
     bool done = false, ok = false;
 
-    SDL_StartTextInput();
+    SDL_StartTextInput(gWin);
 
     SDL_Color white  = {255, 255, 200, 255};
     SDL_Color yellow = {255, 255,   0, 255};
@@ -373,15 +380,15 @@ static bool zpGetName(const char* prompt, char* buf, int maxLen)
         SDL_RenderPresent(gRen);
 
         while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT) { done = true; break; }
-            if (e.type == SDL_KEYDOWN) {
-                SDL_Keycode k = e.key.keysym.sym;
+            if (e.type == SDL_EVENT_QUIT) { done = true; break; }
+            if (e.type == SDL_EVENT_KEY_DOWN) {
+                SDL_Keycode k = e.key.key;
                 if (k == SDLK_RETURN)            { ok = true; done = true; }
                 else if (k == SDLK_ESCAPE)       { done = true; }
                 else if (k == SDLK_BACKSPACE && bufLen > 0)
                     buf[--bufLen] = '\0';
             }
-            if (e.type == SDL_TEXTINPUT) {
+            if (e.type == SDL_EVENT_TEXT_INPUT) {
                 int addLen = (int)strlen(e.text.text);
                 if (bufLen + addLen < maxLen) {
                     strcat(buf, e.text.text);
@@ -391,7 +398,7 @@ static bool zpGetName(const char* prompt, char* buf, int maxLen)
         }
         SDL_Delay(16);
     }
-    SDL_StopTextInput();
+    SDL_StopTextInput(gWin);
     return ok;
 }
 
@@ -404,14 +411,14 @@ static void drawPoly(polygon& pg, const SDL_Color& c)
     int n = (int)pg.numSides() + 1;
     if (n < 2) return;
     vPoint* pts = pg.getPoints();
-    SDL_Point sdlPts[512];
+    SDL_FPoint sdlPts[512];
     if (n > 512) n = 512;
     for (int i = 0; i < n; i++) {
         sdlPts[i].x = pts[i].x;
         sdlPts[i].y = pts[i].y;
     }
     SDL_SetRenderDrawColor(gRen, c.r, c.g, c.b, 255);
-    SDL_RenderDrawLines(gRen, sdlPts, n);
+    SDL_RenderLines(gRen, sdlPts, n);
 }
 
 static void drawPolyColored(polygon& pg)
@@ -426,7 +433,7 @@ static void redrawAll()
     setGameViewport();
     SDL_SetRenderDrawColor(gRen, 0, 0, 0, 255);
     SDL_Rect r = {0, 0, optInts[MaxX], optInts[MaxY]};
-    SDL_RenderFillRect(gRen, &r);
+    CompatRenderFillRect(gRen, &r);
     if (gWalk) {
         drawPolyColored(gWalk->backPoly());
         while (!gWalk->iterDone())
@@ -444,13 +451,13 @@ static void drawStatus()
     // Background: light grey like Windows status bar
     SDL_SetRenderDrawColor(gRen, 212, 208, 200, 255);
     SDL_Rect bg = {0, Y, W, STATUS_H};
-    SDL_RenderFillRect(gRen, &bg);
+    CompatRenderFillRect(gRen, &bg);
 
     // Top sunken border (3D look)
     SDL_SetRenderDrawColor(gRen, 128, 128, 128, 255);
-    SDL_RenderDrawLine(gRen, 0, Y,   W, Y);
+    SDL_RenderLine(gRen, 0, Y,   W, Y);
     SDL_SetRenderDrawColor(gRen, 255, 255, 255, 255);
-    SDL_RenderDrawLine(gRen, 0, Y+1, W, Y+1);
+    SDL_RenderLine(gRen, 0, Y+1, W, Y+1);
 
     // Text vertically centered in STATUS_H at 2x scale
     int ty = Y + (STATUS_H - 8 * MFSCALE) / 2;
@@ -474,10 +481,10 @@ static void drawMenuBar()
     // Background: Windows classic menu bar grey
     SDL_SetRenderDrawColor(gRen, 212, 208, 200, 255);
     SDL_Rect bg = {0, 0, W, MENU_H};
-    SDL_RenderFillRect(gRen, &bg);
+    CompatRenderFillRect(gRen, &bg);
     // Bottom border
     SDL_SetRenderDrawColor(gRen, 128, 128, 128, 255);
-    SDL_RenderDrawLine(gRen, 0, MENU_H-1, W, MENU_H-1);
+    SDL_RenderLine(gRen, 0, MENU_H-1, W, MENU_H-1);
 
     int x = 2;
     for (int m = 0; m < 3; m++) {
@@ -489,7 +496,7 @@ static void drawMenuBar()
         if (gOpenMenu == m) {
             SDL_SetRenderDrawColor(gRen, 0, 0, 128, 255);
             SDL_Rect hi = {x, 1, gMenus[m].hw, MENU_H - 2};
-            SDL_RenderFillRect(gRen, &hi);
+            CompatRenderFillRect(gRen, &hi);
             blit_str_s(x + padx, (MENU_H - 8 * MFSCALE) / 2, gMenus[m].name, 255, 255, 255, MFSCALE);
         } else {
             blit_str_s(x + padx, (MENU_H - 8 * MFSCALE) / 2, gMenus[m].name, 0, 0, 0, MFSCALE);
@@ -504,16 +511,16 @@ static void drawMenuBar()
         // Background
         SDL_SetRenderDrawColor(gRen, 212, 208, 200, 255);
         SDL_Rect mbg = {md.hx, dy, MITEM_W, md.nItems * MITEM_H};
-        SDL_RenderFillRect(gRen, &mbg);
+        CompatRenderFillRect(gRen, &mbg);
         // Border (sunken)
         SDL_SetRenderDrawColor(gRen, 128, 128, 128, 255);
-        SDL_RenderDrawRect(gRen, &mbg);
+        CompatRenderRect(gRen, &mbg);
 
         for (int i = 0; i < md.nItems; i++) {
             int iy = dy + i * MITEM_H;
             if (md.items[i].sep) {
                 SDL_SetRenderDrawColor(gRen, 128, 128, 128, 255);
-                SDL_RenderDrawLine(gRen, md.hx + 4, iy + MITEM_H/2,
+                SDL_RenderLine(gRen, md.hx + 4, iy + MITEM_H/2,
                                          md.hx + MITEM_W - 4, iy + MITEM_H/2);
             } else {
                 blit_str_s(md.hx + 8, iy + (MITEM_H - 8 * MFSCALE) / 2,
@@ -544,7 +551,7 @@ static void zpRestartLevel()
     setGameViewport();
     SDL_SetRenderDrawColor(gRen, 0, 0, 0, 255);
     SDL_Rect r = {0, 0, optInts[MaxX], optInts[MaxY]};
-    SDL_RenderFillRect(gRen, &r);
+    CompatRenderFillRect(gRen, &r);
     clearViewport();
 
     int sides = (int)gWalk->tellNumSides();
@@ -689,7 +696,7 @@ static void zpNextLevel(bool showLevelMsg)
     setGameViewport();
     SDL_SetRenderDrawColor(gRen, 0, 0, 0, 255);
     SDL_Rect r = {0, 0, optInts[MaxX], optInts[MaxY]};
-    SDL_RenderFillRect(gRen, &r);
+    CompatRenderFillRect(gRen, &r);
     clearViewport();
 
     zpPresent();
@@ -743,7 +750,7 @@ static void doStep()
 
 static int doWriterc()
 {
-    std::ofstream rc("zeropt.rc");
+    std::ofstream rc(userFile("XDG_CONFIG_HOME", ".config", "zeropoint", "zeropt.rc"));
     if (!rc) return 1;
 
     rc << "# ZeroPoint configuration\n\n[CONFIG]\n";
@@ -764,7 +771,7 @@ static int doWriterc()
 
 static int doReadrc()
 {
-    std::ifstream rc("zeropt.rc");
+    std::ifstream rc(userFile("XDG_CONFIG_HOME", ".config", "zeropoint", "zeropt.rc"));
     if (!rc) return 0;
 
     std::string line;
@@ -869,7 +876,7 @@ static void handleKey(SDL_Keycode k)
     case SDLK_KP_1:
         gWalk->getVels().xadd(-1); gWalk->getVels().yadd( 1); gStepping = 1; break;
 
-    case SDLK_p: case SDLK_PAUSE: {
+    case SDLK_P: case SDLK_PAUSE: {
         int was = gStepping;
         gStepping = 0;
         zpNativeMsg("Paused", "Game paused.\n\nPress OK to resume.");
@@ -878,7 +885,7 @@ static void handleKey(SDL_Keycode k)
         gStepping = was;
         break;
     }
-    case SDLK_n: {
+    case SDLK_N: {
         int was = gStepping;
         gStepping = 0;
         if (zpNativeAsk("New Game", "Abandon current game and start over?") == 1) {
@@ -895,7 +902,7 @@ static void handleKey(SDL_Keycode k)
         }
         break;
     }
-    case SDLK_r: {
+    case SDLK_R: {
         int was = gStepping;
         gStepping = 0;
         if (zpNativeAsk("Restart", "Restart current level?") == 1) {
@@ -908,7 +915,7 @@ static void handleKey(SDL_Keycode k)
         }
         break;
     }
-    case SDLK_h: {
+    case SDLK_H: {
         int was = gStepping;
         gStepping = 0;
         zpHighScrQ();
@@ -972,8 +979,8 @@ static void handleKey(SDL_Keycode k)
         gStepping = was;
         break;
     }
-    case SDLK_x:
-        if (SDL_GetModState() & KMOD_CTRL)
+    case SDLK_X:
+        if (SDL_GetModState() & SDL_KMOD_CTRL)
             handleKey(SDLK_ESCAPE);
         break;
     default: break;
@@ -994,29 +1001,25 @@ int main(int argc, char* argv[])
     int W = optInts[MaxX];
     int H = optInts[MaxY] + STATUS_H + MENU_H;
 
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) < 0) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
-    if (TTF_Init() < 0) {
-        fprintf(stderr, "TTF_Init: %s\n", TTF_GetError());
+    if (!TTF_Init()) {
+        fprintf(stderr, "TTF_Init: %s\n", SDL_GetError());
         SDL_Quit();
         return 1;
     }
 
-    gWin = SDL_CreateWindow("ZeroPoint",
-                            SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                            W, H,
-                            SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN);
+    gWin = CompatCreateWindow("ZeroPoint", W, H, 0, SDL_WINDOW_RESIZABLE);
     if (!gWin) {
         fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         TTF_Quit(); SDL_Quit(); return 1;
     }
 
-    gRen = SDL_CreateRenderer(gWin, -1,
-                              SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    gRen = SDL_CreateRenderer(gWin, NULL);
     if (!gRen)
-        gRen = SDL_CreateRenderer(gWin, -1, SDL_RENDERER_SOFTWARE);
+        gRen = SDL_CreateRenderer(gWin, "software");
     if (!gRen) {
         fprintf(stderr, "SDL_CreateRenderer: %s\n", SDL_GetError());
         SDL_DestroyWindow(gWin); TTF_Quit(); SDL_Quit(); return 1;
@@ -1058,7 +1061,7 @@ int main(int argc, char* argv[])
 
     setGameViewport();
     SDL_SetRenderDrawColor(gRen, 0, 0, 0, 255);
-    SDL_RenderFillRect(gRen, NULL);
+    CompatRenderFillRect(gRen, NULL);
     clearViewport();
     drawMenuBar();
     drawStatus();
@@ -1071,11 +1074,15 @@ int main(int argc, char* argv[])
     while (!gQuit) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT) {
+            if (e.type == SDL_EVENT_QUIT) {
                 handleKey(SDLK_ESCAPE);
-            } else if (e.type == SDL_KEYDOWN) {
-                handleKey(e.key.keysym.sym);
-            } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
+            } else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)) {
+                // Alt+Enter: full screen / window; the playfield follows the size
+                if (!e.key.repeat)
+                    SDL_SetWindowFullscreen(gWin, !(SDL_GetWindowFlags(gWin) & SDL_WINDOW_FULLSCREEN));
+            } else if (e.type == SDL_EVENT_KEY_DOWN) {
+                handleKey(e.key.key);
+            } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
                 int mx = e.button.x, my = e.button.y;
                 if (my < MENU_H) {
                     // Click on menu bar header
@@ -1111,9 +1118,9 @@ int main(int argc, char* argv[])
                         SDL_RenderPresent(gRen);
                     }
                 }
-            } else if (e.type == SDL_WINDOWEVENT) {
-                if (e.window.event == SDL_WINDOWEVENT_RESIZED ||
-                    e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+            } else if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) {
+                if (e.type == SDL_EVENT_WINDOW_RESIZED ||
+                    e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
                     int newW = 0, newH = 0;
                     SDL_GetWindowSize(gWin, &newW, &newH);
                     newH -= STATUS_H + MENU_H;

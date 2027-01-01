@@ -1,11 +1,12 @@
-# makefile.gcc -- GNU make + GCC + SDL2 build for ZeroPoint (ArcaOS)
+# makefile.gcc -- GNU make + GCC + SDL3 build for ZeroPoint (ArcaOS)
 # Usage:  make -f makefile.gcc
 #         make -f makefile.gcc clean
 
 CXX     = g++
-CFLAGS  = -O2 -Wall -Isrc -I/@unixroot/usr/include/SDL2 -D__OS2__
-LDFLAGS = -Zomf -Zhigh-mem -Zmap
-LIBS    = -lSDL2 -lSDL2_ttf
+CFLAGS  = -O2 -Wall -Isrc -I$(SDL3DIR)/sdl3/include -I$(SDL3DIR)/addons/image/include -I$(SDL3DIR)/addons/ttf/include -D__OS2__
+SDL3DIR ?= ../../LIBs/LIB-SDL3
+LDFLAGS = -Zomf -Zhigh-mem -Zmap -Zstack 0x2000
+LIBS    = $(SDL3DIR)/addons/out/sdl3ttf.a $(SDL3DIR)/package/out/sdl3.a
 
 BIN      = bin
 TARGET   = $(BIN)/ZeroPoint.exe
@@ -20,14 +21,17 @@ OBJS    = $(BIN)/main.o \
 
 .PHONY: all clean
 
-all: $(BIN) $(TARGET)
+all: $(BIN) $(TARGET) dlls
+
+dlls: | $(BIN)
+	cp $(SDL3DIR)/sdl3.dll $(SDL3DIR)/addons/sdl3ttf.dll $(BIN)/
 
 $(BIN):
 	mkdir -p $(BIN)
 
 $(TARGET): $(OBJS) $(DEF)
 	$(CXX) $(LDFLAGS) -o $@ $(OBJS) $(LIBS) $(DEF)
-	-wrc -r $(ICON_RC) $(ICON_RES) && wrc $(ICON_RES) $@
+	-wrc -r -fo=$(ICON_RES) $(ICON_RC) && wrc $(ICON_RES) $@
 
 $(BIN)/main.o: src/main.cpp src/poly.h src/pwalk.h src/wlnopt.h src/wlndefs.h src/genArray.h
 	$(CXX) $(CFLAGS) -c -o $@ src/main.cpp
